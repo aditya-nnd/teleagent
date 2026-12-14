@@ -4,13 +4,32 @@ import cloud_health
 from main import main
 
 class Health(BaseHTTPRequestHandler):
+
+    def handle_health(self, include_body=True):
+        if self.path not in ('/', '/health'):
+            self.send_error(404)
+            return
+
+        ready = cloud_health.ready.is_set()
+        status = 200 if ready else 503
+        body = b'Agent connected' if ready else b'Agent starting'
+
+        self.send_response(status)
+        self.send_header('Content-Type', 'text/plain')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+
+        if include_body:
+            self.wfile.write(body)
+
     def do_GET(self):
-        if self.path not in ('/','/health'):
-            self.send_error(404); return
-        self.send_response(200 if cloud_health.ready.is_set() else 503)
-        self.send_header('Content-Type','text/plain'); self.end_headers()
-        self.wfile.write(b'Agent connected' if cloud_health.ready.is_set() else b'Agent starting')
-    def log_message(self,*args): pass
+        self.handle_health(include_body=True)
+
+    def do_HEAD(self):
+        self.handle_health(include_body=False)
+
+    def log_message(self, *args):
+        pass
 
 async def supervise():
     while True:
