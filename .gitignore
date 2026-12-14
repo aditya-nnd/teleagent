@@ -1,0 +1,10 @@
+.env
+.venv/
+data/
+*.session*
+__pycache__/
+
+.env.*
+!.env.example
+*.sqlite*
+*.zip

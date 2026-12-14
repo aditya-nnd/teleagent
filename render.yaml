@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: p2-agent
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile.render
+    healthCheckPath: /health
+    envVars:
+      - key: TG_API_ID
+        sync: false
+      - key: TG_API_HASH
+        sync: false
+      - key: TG_SESSION
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: AI_API_KEY
+        sync: false
+      - key: AI_BASE_URL
+        sync: false
+      - key: AI_MODEL
+        sync: false
+      - key: AUTO_REPLY
+        value: 'false'
+      - key: CHECK_GAMES
+        value: 'true'
+      - key: GAMES_INTERVAL_SECONDS
+        value: '300'
