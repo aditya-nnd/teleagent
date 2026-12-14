@@ -15,7 +15,12 @@ class Health(BaseHTTPRequestHandler):
 async def supervise():
     while True:
         try: await main()
-        except Exception as exc: logging.error('Agent stopped: %s',type(exc).__name__)
+        except Exception as exc:
+            logging.error(
+                "Agent stopped: %s (SQLSTATE=%s)",
+                type(exc).__name__,
+                getattr(exc, "sqlstate", None)
+            )
         finally: cloud_health.ready.clear()
         await asyncio.sleep(15)
 
