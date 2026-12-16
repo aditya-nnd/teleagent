@@ -4,7 +4,10 @@ from pathlib import Path
 from dotenv import load_dotenv
 from telethon import TelegramClient, events, utils
 from telethon.sessions import StringSession
-from telethon.tl.types import KeyboardButtonCallback
+try:
+    from telethon.tl.types import KeyboardButtonCallback
+except ImportError:
+    from telethon.tl.types import InlineButtonTypeCallback as KeyboardButtonCallback
 from telethon.errors import FloodWaitError
 from cloud_db import CloudDB
 from solver import solve
