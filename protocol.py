@@ -55,3 +55,25 @@ def feedback(text):
 
 def game_titles(text):
     return [m.group(1).strip() for m in re.finditer(r'^([^\n]+?)\s*·\s*\d+(?:\.\d+)?\s+marks?\s*$',text,re.M|re.I)]
+
+
+def open_game_titles(text):
+    """Return listed games that are not already attempted or closed.
+
+    Unknown status is allowed only in a genuine listing; the caller additionally
+    requires an exact Open <title> callback button from the approved bot.
+    """
+    if not (text.lstrip().startswith('TDS ') and 'Total marks earned:' in text):
+        return []
+    headings=list(re.finditer(r'^([^\n]+?)\s*·\s*\d+(?:\.\d+)?\s+marks?\s*$',text,re.M|re.I))
+    result=[]
+    for i,m in enumerate(headings):
+        title=m.group(1).strip()
+        block=text[m.end():headings[i+1].start() if i+1<len(headings) else len(text)]
+        # The first nonempty line is the bot's status line.
+        state=next((line.strip() for line in block.splitlines() if line.strip()),'')
+        if not state: continue
+        if re.search(r'^(?:graded|completed|attempted|submitted|registered|closed|expired|upcoming|locked|not yet open|not available)\b',state,re.I): continue
+        if re.search(r'\b(?:submissions are closed|not yet open|deadline passed)\b',state,re.I): continue
+        result.append(title)
+    return result

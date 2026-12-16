@@ -93,6 +93,8 @@ def decode(raw):
     if not isinstance(obj, dict):
         raise ValueError('Expected a JSON object')
     action = obj.get('action')
+    if action == 'ignore':
+        obj.setdefault('reason', '')
     fields = {'python': 'code', 'fetch': 'url', 'reply': 'answer', 'ignore': 'reason'}
     if action not in fields or not isinstance(obj.get(fields[action]), str):
         raise ValueError('Invalid action or missing string field')

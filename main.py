@@ -4,9 +4,11 @@ from pathlib import Path
 from dotenv import load_dotenv
 from telethon import TelegramClient, events, utils
 from telethon.sessions import StringSession
+from telethon.tl.types import KeyboardButtonCallback
+from telethon.errors import FloodWaitError
 from cloud_db import CloudDB
 from solver import solve
-from protocol import task_id, deadline, format_answer, feedback, requires_answer
+from protocol import task_id, deadline, format_answer, feedback, requires_answer, open_game_titles
 load_dotenv(); os.umask(0o077)
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 logging.getLogger('telethon').setLevel(logging.WARNING)
@@ -50,7 +52,9 @@ async def main():
                 if name not in cols: db.execute(f'ALTER TABLE tasks ADD COLUMN {name} {typ}')
             db.execute('CREATE TABLE IF NOT EXISTS history(chat INTEGER,msg INTEGER,text TEXT,PRIMARY KEY(chat,msg))')
             db.execute('CREATE TABLE IF NOT EXISTS games(title TEXT PRIMARY KEY)'); db.commit()
+        db.execute('CREATE TABLE IF NOT EXISTS game_navigation(title TEXT PRIMARY KEY, last_open BIGINT NOT NULL)'); db.commit()
         lock=asyncio.Lock()
+        navigation_blocked_until=0
         def remember(chat,msg,text):
             db.execute('INSERT OR REPLACE INTO history VALUES(?,?,?)',(chat,msg,text[:5000])); db.execute('DELETE FROM history WHERE chat=? AND msg NOT IN (SELECT msg FROM history WHERE chat=? ORDER BY msg DESC LIMIT 30)',(chat,chat)); db.commit()
         def status(chat,msg,state):
@@ -93,7 +97,9 @@ async def main():
                 logging.warning('Task %s failed: %s',m.id,type(exc).__name__)
                 state=db.execute('SELECT status FROM tasks WHERE chat=? AND msg=?',(chat,m.id)).fetchone()['status']
                 status(chat,m.id,'send_uncertain' if state=='sending' else 'failed')
-        async def scan_games(text):
+        async def scan_games(message):
+            nonlocal navigation_blocked_until
+            text=message.raw_text or '' 
             from protocol import game_titles
             for title in game_titles(text):
                 if not db.execute('SELECT title FROM games WHERE title=?',(title,)).fetchone():
@@ -101,13 +107,40 @@ async def main():
                     logging.info('New game listing: %s',title)
             # Recover actual command-bearing messages; a summary alone is not a task.
             await recover_messages()
+            if not auto or os.getenv('OPEN_GAME_BUTTONS','true').lower()!='true': return
+            eligible=set(open_game_titles(text))
+            now=int(datetime.now(timezone.utc).timestamp())
+            if now<navigation_blocked_until: return
+            cooldown=max(300,int(os.getenv('GAME_OPEN_COOLDOWN_SECONDS','900')))
+            for buttons in message.buttons or []:
+                for button in buttons:
+                    label=button.text.strip()
+                    if not label.startswith('Open ') or label[5:].strip() not in eligible: continue
+                    if not isinstance(button.button,KeyboardButtonCallback): continue
+                    title=label[5:].strip()
+                    row=db.execute('SELECT last_open FROM game_navigation WHERE title=?',(title,)).fetchone()
+                    if row and now-row['last_open']<cooldown: continue
+                    # Save before the callback; a timeout may still mean it was delivered.
+                    db.execute('INSERT INTO game_navigation(title,last_open) VALUES(?,?) ON CONFLICT(title) DO UPDATE SET last_open=excluded.last_open',(title,now)); db.commit()
+                    try:
+                        logging.info('Opening game: %s',title)
+                        await asyncio.wait_for(button.click(),timeout=20)
+                    except FloodWaitError as exc:
+                        navigation_blocked_until=now+max(1,exc.seconds)
+                        logging.warning('Game navigation rate limited for %s seconds',exc.seconds)
+                    except Exception as exc:
+                        logging.warning('Game navigation failed: %s',type(exc).__name__)
+                    # A callback may edit this listing; let the normal event handler
+                    # process the new question before opening another game.
+                    return
         @c.on(events.MessageEdited(incoming=True))
         @c.on(events.NewMessage(incoming=True))
         async def receive(event):
             chat=event.chat_id
             if chat not in (bid,gid) or chat is None: return
-            m=event.message; text=m.raw_text or ''; remember(chat,m.id,text)
+            m=event.message; text=m.raw_text or ''
             async with lock:
+                remember(chat,m.id,text)
                 if chat==bid:
                     f=feedback(text)
                     if f:
@@ -120,8 +153,8 @@ async def main():
                                 if original and deadline(original.raw_text,original.date): await process(chat,original,text)
                         else: logging.info('Uncorrelated feedback; no automatic retry')
                         return
-                    if text.startswith('TDS ') and 'Total marks earned:' in text:
-                        logging.info('Games summary received'); await scan_games(text); return
+                    if text.lstrip().startswith('TDS ') and 'Total marks earned:' in text:
+                        logging.info('Games summary received'); await scan_games(m); return
                 else:
                     return  # group is read-only in command-only mode
                 logging.info('Allowed message chat=%s id=%s',chat,m.id)

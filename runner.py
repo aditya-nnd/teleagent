@@ -21,7 +21,8 @@ def execute(payload):
             finally:
                 try: os.killpg(proc.pid,signal.SIGKILL)
                 except ProcessLookupError: pass
-        return {'exit':proc.returncode,'output':(p/'output.log').open('rb').read(24000).decode(errors='replace')}
+        with (p/'output.log').open('rb') as output:
+            return {'exit':proc.returncode,'output':output.read(24000).decode(errors='replace')}
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:

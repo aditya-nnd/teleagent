@@ -26,3 +26,11 @@ services:
         value: 'true'
       - key: GAMES_INTERVAL_SECONDS
         value: '300'
+      - key: OPEN_GAME_BUTTONS
+        value: 'true'
+      - key: GAME_OPEN_COOLDOWN_SECONDS
+        value: '900'
+      - key: MAX_ATTEMPTS
+        value: '2'
+      - key: GROUP_AUTO_REPLY
+        value: 'false'
